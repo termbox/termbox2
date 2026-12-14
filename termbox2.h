@@ -252,6 +252,8 @@ extern "C" {
 /* END codegen h */
 
 /* Some hard-coded caps */
+#define TB_HARDCAP_ENTER_MOUSE_POS  "\x1b[?1003h"
+#define TB_HARDCAP_EXIT_MOUSE_POS   "\x1b[?1003l"
 #define TB_HARDCAP_ENTER_MOUSE  "\x1b[?1000h\x1b[?1002h\x1b[?1015h\x1b[?1006h"
 #define TB_HARDCAP_EXIT_MOUSE   "\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l"
 #define TB_HARDCAP_STRIKEOUT    "\x1b[9m"
@@ -313,6 +315,7 @@ extern "C" {
 #define TB_INPUT_ESC        1
 #define TB_INPUT_ALT        2
 #define TB_INPUT_MOUSE      4
+#define TB_INPUT_MOUSE_POS  8
 
 /* Output modes (`tb_set_output_mode`) */
 #define TB_OUTPUT_CURRENT   0
@@ -324,6 +327,16 @@ extern "C" {
 #define TB_OUTPUT_TRUECOLOR 5
 #endif
 
+#ifdef TB_OUTPUT_TRUECOLOR
+#define TB_TC_BLACK     0x000000u 
+#define TB_TC_RED       0xff0000u
+#define TB_TC_GREEN     0x00ff00u
+#define TB_TC_YELLOW    0xffff00u
+#define TB_TC_BLUE      0x0000ffu
+#define TB_TC_MAGENTA   0xff00ffu
+#define TB_TC_CYAN      0x00ffffu
+#define TB_TC_WHITE     0xffffffu
+#endif
 /* Common function return values unless otherwise noted.
  *
  * Library behavior is undefined after receiving `TB_ERR_MEM`. Callers may
@@ -2627,12 +2640,20 @@ int tb_set_input_mode(int mode) {
         mode &= ~TB_INPUT_ALT;
     }
 
+    bool had_pos  = (global.input_mode & TB_INPUT_MOUSE) &&
+                   (global.input_mode & TB_INPUT_MOUSE_POS);
     if (mode & TB_INPUT_MOUSE) {
-        bytebuf_puts(&global.out, TB_HARDCAP_ENTER_MOUSE);
-        bytebuf_flush(&global.out, global.wfd);
+      bytebuf_puts(&global.out, TB_HARDCAP_ENTER_MOUSE);
+      if (mode & TB_INPUT_MOUSE_POS) {
+        bytebuf_puts(&global.out, TB_HARDCAP_ENTER_MOUSE_POS);
+      } else if (had_pos) {
+        bytebuf_puts(&global.out, TB_HARDCAP_EXIT_MOUSE_POS);
+      }
+      bytebuf_flush(&global.out, global.wfd);
     } else {
-        bytebuf_puts(&global.out, TB_HARDCAP_EXIT_MOUSE);
-        bytebuf_flush(&global.out, global.wfd);
+      bytebuf_puts(&global.out, TB_HARDCAP_EXIT_MOUSE);
+      if (had_pos) bytebuf_puts(&global.out, TB_HARDCAP_EXIT_MOUSE_POS);
+      bytebuf_flush(&global.out, global.wfd);
     }
 
     global.input_mode = mode;
@@ -3222,6 +3243,7 @@ static int tb_deinit(void) {
         bytebuf_puts(&global.out, global.caps[TB_CAP_EXIT_CA]);
         bytebuf_puts(&global.out, global.caps[TB_CAP_EXIT_KEYPAD]);
         bytebuf_puts(&global.out, TB_HARDCAP_EXIT_MOUSE);
+        bytebuf_puts(&global.out, TB_HARDCAP_EXIT_MOUSE_POS);
         bytebuf_flush(&global.out, global.wfd);
     }
     if (global.has_orig_tios && global.ttyfd >= 0) {
