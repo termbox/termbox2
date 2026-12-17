@@ -10,7 +10,7 @@ main() {
     local xterm_bg='grey3'
     local xterm_fg='grey93'
     local single_test_name=${TERMBOX2_TEST_NAME:-}
-    local main_ec=0
+    local main_ec=0 total=0 ok=0
 
     check_deps
 
@@ -25,6 +25,7 @@ main() {
         fi
 
         # begin
+        let total+=1
         echo -e "\x1b[1m$test_name\x1b[0m: BEGIN"
 
         # make log file
@@ -105,6 +106,7 @@ main() {
             echo -e "\x1b[1m$test_name\x1b[0m: \x1b[33mSKIP\x1b[0m"
         elif [ "$diff_ec" -eq 0 ]; then
             echo -e "\x1b[1m$test_name\x1b[0m: \x1b[32mOK\x1b[0m"
+            let ok+=1
         else
             echo
             echo -e '  \x1b[31mdiff!\x1b[0m'
@@ -135,6 +137,8 @@ main() {
         kill $xvfb_pid &>/dev/null
         rm -f $test_log_cmd $test_log_xterm $test_log_php
     done
+
+    printf 'Passed %d out of %d tests\n' "$ok" "$total"
 
     return $main_ec
 }

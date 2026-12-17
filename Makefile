@@ -1,7 +1,7 @@
 prefix?=/usr/local
 
 termbox_cflags:=-std=c99 -Wall -Wextra -pedantic -Wno-unused-result -g -O0 -D_XOPEN_SOURCE -D_DEFAULT_SOURCE $(CFLAGS)
-termbox_demos:=demo/keyboard
+termbox_demos:=demo/keyboard demo/kitty
 termbox_h:=termbox2.h
 termbox_h_lib:=termbox2.h.lib
 termbox_ffi_h:=termbox2.ffi.h
