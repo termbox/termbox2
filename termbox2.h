@@ -301,6 +301,7 @@ extern "C" {
 #define TB_EVENT_KEY        1
 #define TB_EVENT_RESIZE     2
 #define TB_EVENT_MOUSE      3
+#define TB_EVENT_CUSTOM     4
 
 /* Key modifiers (bitwise) (`tb_event.mod`) */
 #define TB_MOD_ALT          1
@@ -455,6 +456,12 @@ struct tb_event {
     int32_t y;    // mouse y
 };
 
+/* A callback for custom escape sequence parsing. See documentation under
+ * `tb_init_opts.fn_extract_esc`.
+ */
+typedef int (*tb_extract_esc_fn)(const char *buf, size_t nbuf, int is_post,
+    struct tb_event *e, size_t *nconsumed, void *udata);
+
 /* Library init options for use with `tb_init_ex`.
  *
  * - `size`
@@ -479,6 +486,35 @@ struct tb_event {
  *   and skip tty-specific operations. Takes precedence over `ttyfd` and
  *   `ttypath`.
  *
+ * - `fn_extract_esc`
+ *   If not NULL, invoke this callback for custom escape sequence parsing.
+ *   Before termbox runs its own internal routine for parsing escape seqs, it
+ *   invokes this callback first with `is_post==0`. If the function returns
+ *   `TB_ERR` (to signify that it is not handling the escape seq), then termbox
+ *   runs its own internal routine. If the internal routine does not recognize
+ *   the escape seq, the callback is invoked again with `is_post==1`.
+ *
+ *   The function args are:
+ *
+ *           `buf`: raw input (read only; not guaranteed to exist after return)
+ *          `nbuf`: raw input len
+ *       `is_post`: 0==pre internal parsing, 1==post internal parsing
+ *             `e`: if returning `TB_OK`, filled event
+ *     `nconsumed`: if returning `TB_OK`, number of bytes consumed from `buf`
+ *         `udata`: `fn_extract_esc_udata` verbatim
+ *
+ *   The callback must return:
+ *
+ *         `TB_ERR`: if `buf` did not match any custom escape seqs.
+ *   `TB_NEED_MORE`: if `buf` partially matched any custom escape seqs.
+ *          `TB_OK`: if `buf` matched a custom escape seq. `e` is populated and
+ *                   `nconsumed` is set.
+ *
+ *   Callers may fill `e` as they see fit. It will be returned as-is by
+ *   `tb_poll_event` or `tb_peek_event`. If desired, callers may assign
+ *   `e.type` to any unsigned 8-bit value `>= TB_EVENT_CUSTOM` to denote custom
+ *   events.
+ *
  * - `reserved`
  *   Ignored. Must be the last field in the struct. Prevents padding bytes on
  *   many systems.
@@ -491,6 +527,8 @@ struct tb_init_opts {
     const char *ttypath;
     int ttyfd;
     int rfd, wfd;
+    tb_extract_esc_fn fn_extract_esc;
+    void *fn_extract_esc_udata;
     uintmax_t reserved;
 };
 
@@ -503,7 +541,7 @@ struct tb_init_opts {
  *   ```
  */
 #define TB_INIT_OPTS_DEFAULT                                                  \
-    {sizeof(struct tb_init_opts), NULL, -1, -1, -1, 0}
+    {sizeof(struct tb_init_opts), NULL, -1, -1, -1, NULL, NULL, 0}
 
 #ifndef TB_FFI_GEN
 #ifndef TB_OPT_SKIP_INIT_OPTS_CHECK
@@ -885,8 +923,8 @@ struct tb_global {
     int has_orig_tios;
     int last_errno;
     int initialized;
-    int (*fn_extract_esc_pre)(struct tb_event *, size_t *);
-    int (*fn_extract_esc_post)(struct tb_event *, size_t *);
+    tb_extract_esc_fn fn_extract_esc;
+    void *fn_extract_esc_udata;
     char errbuf[1024];
 };
 
@@ -2329,6 +2367,7 @@ static int tb_reset(void);
 static int tb_printf_inner(int x, int y, uintattr_t fg, uintattr_t bg,
     size_t *out_w, const char *fmt, va_list vl);
 static int init_fds(const struct tb_init_opts *o);
+static int init_opts(const struct tb_init_opts *o);
 static int init_term_attrs(void);
 static int init_term_caps(void);
 static int init_cap_trie(void);
@@ -2417,6 +2456,7 @@ int tb_init_ex(const struct tb_init_opts *o) {
     int rv;
     do {
         if_err_break(rv, init_fds(o));
+        if_err_break(rv, init_opts(o));
         if_err_break(rv, init_term_attrs());
         if_err_break(rv, init_term_caps());
         if_err_break(rv, init_cap_trie());
@@ -2947,6 +2987,17 @@ static int init_fds(const struct tb_init_opts *o) {
     global.ttyfd = isatty(rfd) ? rfd : (wfd != rfd && isatty(wfd) ? wfd : -1);
     global.rfd = rfd;
     global.wfd = wfd;
+    return TB_OK;
+}
+
+static int init_opts(const struct tb_init_opts *o) {
+    if (tb_has_init_opts_field(o, fn_extract_esc)) {
+        global.fn_extract_esc = o->fn_extract_esc;
+        if (tb_has_init_opts_field(o, fn_extract_esc_udata)) {
+            global.fn_extract_esc_udata = o->fn_extract_esc_udata;
+        }
+    }
+
     return TB_OK;
 }
 
@@ -3626,20 +3677,23 @@ static int extract_esc(struct tb_event *event) {
 }
 
 static int extract_esc_user(struct tb_event *event, int is_post) {
-    int rv;
-    size_t consumed = 0;
-    struct bytebuf *in = &global.in;
-    int (*fn)(struct tb_event *, size_t *);
-
-    fn = is_post ? global.fn_extract_esc_post : global.fn_extract_esc_pre;
-
+    tb_extract_esc_fn fn = global.fn_extract_esc;
     if (!fn) return TB_ERR;
 
-    rv = fn(event, &consumed);
-    if (rv == TB_OK) bytebuf_shift(in, consumed);
+    const char *buf = global.in.buf;
+    size_t nbuf = global.in.len;
+    size_t nconsumed = 0;
+    void *udata = global.fn_extract_esc_udata;
 
-    if_ok_or_need_more_return(rv, rv);
-    return TB_ERR;
+    int rv = fn(buf, nbuf, is_post, event, &nconsumed, udata);
+
+    switch (rv) {
+        case TB_OK: bytebuf_shift(&global.in, nconsumed); return rv;
+        case TB_ERR:
+        case TB_ERR_NEED_MORE: return rv;
+    }
+
+    return TB_ERR; // invalid return value from fn_extract_esc
 }
 
 static int extract_esc_cap(struct tb_event *event) {
