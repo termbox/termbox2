@@ -5,4 +5,5 @@ termbox2.ffi.h
 termbox2.ffi.macro
 termbox2.h.lib
 demo/keyboard
+demo/kitty
 tests/**/observed.ansi
