@@ -66,7 +66,11 @@ format:
 test: $(termbox_so) $(termbox_ffi_h) $(termbox_ffi_macro)
 	$(DOCKER) build -f tests/Dockerfile --build-arg=cflags="$(termbox_cflags)" .
 
-test_local: $(termbox_so) $(termbox_ffi_h) $(termbox_ffi_macro)
+test_eof: tests/test_eof.c $(termbox_a)
+	$(CC) -DTB_LIB_OPTS -I. $(termbox_cflags) -UNDEBUG $^ -lutil -o tests/test_eof
+	TERM=xterm timeout 2s ./tests/test_eof
+
+test_local: test_eof $(termbox_so) $(termbox_ffi_h) $(termbox_ffi_macro)
 	./tests/run.sh
 
 install:
@@ -101,6 +105,7 @@ install_so: $(termbox_so_x_y_z)
 	ln -sf $(termbox_so_x_y_z) $(DESTDIR)$(prefix)/lib/$(termbox_so)
 
 clean:
+	rm -f tests/test_eof
 	rm -f $(termbox_demos) $(termbox_o) $(termbox_a) $(termbox_so) $(termbox_so_x) $(termbox_so_x_y_z) $(termbox_ffi_h) $(termbox_ffi_macro) $(termbox_h_lib) tests/**/observed.ansi
 
-.PHONY: all lib terminfo format test test_local install install_lib install_h install_h_lib install_a install_so clean
+.PHONY: all lib terminfo format test test_eof test_local install install_lib install_h install_h_lib install_a install_so clean

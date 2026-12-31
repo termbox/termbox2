@@ -353,6 +353,7 @@ extern "C" {
 #define TB_ERR_RESIZE_READ      -20
 #define TB_ERR_RESIZE_SSCANF    -21
 #define TB_ERR_CAP_COLLISION    -22
+#define TB_ERR_EOF              -23
 
 #define TB_ERR_SELECT           TB_ERR_POLL
 #define TB_ERR_RESIZE_SELECT    TB_ERR_RESIZE_POLL
@@ -715,7 +716,10 @@ int tb_set_output_mode(int mode);
 
 /* Wait for an event up to `timeout_ms` milliseconds and populate `event` with
  * it. If no event is available within the timeout period, `TB_ERR_NO_EVENT`
- * is returned. On a resize event, the underlying `select(2)` call may be
+ * is returned. At end of input, `TB_ERR_EOF` is returned after all complete
+ * buffered events have been delivered.
+ *
+ * On a resize event, the underlying `select(2)` call may be
  * interrupted, yielding a return code of `TB_ERR_POLL`. In this case, you may
  * check `errno` via `tb_last_errno`. If it's `EINTR`, you may elect to ignore
  * that and call `tb_peek_event` again.
@@ -2850,6 +2854,7 @@ const char *tb_strerror(int err) {
         case TB_ERR_OUT_OF_BOUNDS:    return "Out of bounds";
         case TB_ERR_UNSUPPORTED_TERM: return "Unsupported terminal";
         case TB_ERR_CAP_COLLISION:    return "Termcaps collision";
+        case TB_ERR_EOF:              return "End of input";
         case TB_ERR_RESIZE_SSCANF:
             return "Terminal width/height not received by sscanf() after "
                    "resize";
@@ -3532,6 +3537,8 @@ static int wait_event(struct tb_event *event, int timeout) {
                 return TB_ERR_READ;
             } else if (read_rv > 0) {
                 bytebuf_nputs(&global.in, buf, read_rv);
+            } else if (!resize_has_events) {
+                return TB_ERR_EOF;
             }
         }
 
