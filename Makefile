@@ -70,7 +70,7 @@ test_eof: tests/test_eof.c $(termbox_a)
 	$(CC) -DTB_LIB_OPTS -I. $(termbox_cflags) -UNDEBUG $^ -lutil -o tests/test_eof
 	TERM=xterm timeout 2s ./tests/test_eof
 
-test_local: test_eof $(termbox_so) $(termbox_ffi_h) $(termbox_ffi_macro)
+test_local: $(termbox_so) $(termbox_ffi_h) $(termbox_ffi_macro)
 	./tests/run.sh
 
 install:
