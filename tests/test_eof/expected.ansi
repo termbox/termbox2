@@ -1,0 +1,24 @@
+#5[0m       make_pipe: 0[0m
+#5[0m        make_pty: 0[0m
+#5[0m    tb_init_rwfd: 0[0m
+#5[0m      read0_none: -6[0m
+#5[0m    write_to_pty: 2[0m
+#5[0m       close_pty: 0[0m
+#5[0m        read1_ok: 0[0m
+#5[0m         read1_A: type=1 ch=65[0m
+#5[0m        read2_ok: 0[0m
+#5[0m         read2_B: type=1 ch=66[0m
+#5[0m       read3_eof: -23[0m
+#5[0m       read4_eof: -23[0m
+#5[0m           raise: 0[0m
+#5[0m        read5_ok: 0[0m
+#5[0m    read5_resize: type=2[0m
+
+
+
+
+
+
+
+
+
